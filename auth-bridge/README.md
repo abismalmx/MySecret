@@ -20,6 +20,12 @@ Esta carpeta contiene la aplicación web estática (PWA) para habilitar el **des
 ¡Listo! Ya podrás usar tu huella dactilar o Face ID para desbloquear tu bóveda en tu teléfono o tableta.  
 Una vez abierta por primera vez, la web se almacena localmente (PWA offline) mediante su Service Worker y funcionará incluso sin conexión a internet.
 
+## Firefox en Android
+
+Firefox para Android incorporó WebAuthn PRF en la [versión 149](https://bugzilla.mozilla.org/show_bug.cgi?id=1958716). El desbloqueo también requiere que el proveedor de la credencial genere el secreto PRF. Android puede aceptar la huella aunque el proveedor o la credencial no devuelvan ese secreto.
+
+Si la página indica que falta PRF, vuelve a Obsidian y usa tu contraseña o inicia otra sesión con el navegador y el proveedor con los que funciona esa credencial. Si la página confirma la huella pero Firefox se queda abierto, toca **Abrir Obsidian** y comprueba **Ajustes > Abrir enlaces en aplicaciones** en Firefox. [Ayuda de Mozilla](https://support.mozilla.org/en-US/kb/set-firefox-android-open-links-native-apps)
+
 ---
 
 ## 🔒 Arquitectura y Garantías Criptográficas de Seguridad

@@ -4,15 +4,14 @@
  *
  * SECURITY
  * --------
- * The cache name embeds the PROTOCOL VERSION. When the protocol changes (and
- * with it the cryptographic guarantees), the old cache is dropped, so a device
- * can never keep serving a STALE, weaker build of the bridge.
+ * Bump the cache version when cached assets change so a deployed update can
+ * replace an older copy of the bridge, even when the protocol is unchanged.
  *
  * Only same-origin GET requests are ever cached: a cross-origin response
  * must never be stored in a cache the page controls.
  */
 
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = `mysecret-auth-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',

@@ -692,7 +692,7 @@ test('WebAuthn: enrollment reads the public key through getPublicKey() like a re
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-test('Auth bridge: "Reintentar" runs the ceremony again instead of reloading an empty page', async () => {
+function createBridgePage({ hash, credentials, capabilities } = {}) {
   const makeEl = () => ({
     textContent: '', className: '', style: {}, href: '', onclick: null,
     classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); } }
@@ -701,18 +701,21 @@ test('Auth bridge: "Reintentar" runs the ceremony again instead of reloading an 
     ['status-badge', 'status-text', 'action-btn', 'manual-return-btn', 'pulse-ring', 'fingerprint-icon'].map(id => [id, makeEl()])
   );
   let reloads = 0;
+  const alerts = [];
   const sandbox = {
     console: { error() {}, warn() {}, log() {} },
     document: { getElementById: id => els[id] },
     history: { replaceState() {} },
-    navigator: {},
+    navigator: { credentials },
     setTimeout, clearTimeout, URLSearchParams, TextEncoder, TextDecoder, btoa, atob, Uint8Array, ArrayBuffer, parseInt, encodeURIComponent,
     crypto: webcrypto,
     PublicKeyCredential: function () {},
-    alert() {}
+    alert(message) { alerts.push(message); }
   };
+  sandbox.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => true;
+  if (capabilities) sandbox.PublicKeyCredential.getClientCapabilities = async () => capabilities;
   sandbox.window = {
-    location: { hash: '#action=bogus&session=s1&v=2&vb=' + 'a'.repeat(64), pathname: '/', search: '', hostname: 'localhost', reload() { reloads++; } },
+    location: { hash, pathname: '/', search: '', hostname: 'localhost', reload() { reloads++; } },
     addEventListener() {},
     PublicKeyCredential: sandbox.PublicKeyCredential,
     crypto: webcrypto
@@ -720,6 +723,12 @@ test('Auth bridge: "Reintentar" runs the ceremony again instead of reloading an 
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(readFileSync('auth-bridge/auth.js', 'utf8') + '\nglobalThis.__main = main;', sandbox);
+  return { els, sandbox, alerts, get reloads() { return reloads; } };
+}
+
+test('Auth bridge: "Reintentar" runs the ceremony again instead of reloading an empty page', async () => {
+  const page = createBridgePage({ hash: '#action=bogus&session=s1&v=2&vb=' + 'a'.repeat(64) });
+  const { els, sandbox } = page;
 
   await sandbox.__main();
   assert.strictEqual(els['status-badge'].textContent, 'Error');
@@ -731,9 +740,60 @@ test('Auth bridge: "Reintentar" runs the ceremony again instead of reloading an 
   els['action-btn'].onclick();
   await new Promise(resolve => setTimeout(resolve, 20));
 
-  assert.strictEqual(reloads, 0, 'must not fall back to reloading an empty page');
+  assert.strictEqual(page.reloads, 0, 'must not fall back to reloading an empty page');
   assert.strictEqual(els['status-badge'].textContent, 'Error', 'the ceremony ran again');
   assert.doesNotMatch(els['status-text'].textContent, /Puente WebAuthn activo/);
+});
+
+test('Auth bridge: compatibility check distinguishes biometrics from explicit lack of PRF', async () => {
+  const { els, sandbox, alerts } = createBridgePage({ hash: '', capabilities: { 'extension:prf': false } });
+  await sandbox.__main();
+  await els['action-btn'].onclick();
+  assert.match(alerts[0], /PRF/);
+  assert.match(alerts[0], /no admite/i);
+});
+
+test('Auth bridge: a verified fingerprint without PRF offers password or a compatible browser', async () => {
+  const authenticatorData = new Uint8Array(37);
+  authenticatorData[32] = 0x05;
+  const { els, sandbox } = createBridgePage({
+    hash: '#action=verify&session=s1&v=2&vb=' + 'a'.repeat(64)
+      + '&challenge=' + 'b'.repeat(64) + '&salt=' + 'c'.repeat(64) + '&credentialId=Y3JlZA&pub=04',
+    credentials: {
+      async get() {
+        return { response: { authenticatorData }, getClientExtensionResults: () => ({}) };
+      }
+    }
+  });
+  await sandbox.__main();
+  assert.strictEqual(els['status-badge'].textContent, 'Error');
+  assert.match(els['status-text'].textContent, /PRF/);
+  assert.match(els['status-text'].textContent, /contraseña/);
+  assert.match(els['status-text'].textContent, /navegador compatible/);
+  const callback = new URL(els['manual-return-btn'].href);
+  assert.strictEqual(callback.searchParams.get('session'), 's1');
+  assert.ok(callback.searchParams.has('error'));
+  assert.ok(!callback.searchParams.has('data'));
+});
+
+test('Auth bridge: an authenticator that rejects PRF at enrollment is not prompted twice', async () => {
+  let assertions = 0;
+  const { els, sandbox } = createBridgePage({
+    hash: '#action=enroll&session=s1&v=2&vb=' + 'a'.repeat(64)
+      + '&challenge=' + 'b'.repeat(64) + '&salt=' + 'c'.repeat(64) + '&pub=04',
+    credentials: {
+      async create() {
+        return {
+          response: { getPublicKey: () => new Uint8Array([1]).buffer },
+          getClientExtensionResults: () => ({ prf: { enabled: false } })
+        };
+      },
+      async get() { assertions++; }
+    }
+  });
+  await sandbox.__main();
+  assert.match(els['status-text'].textContent, /PRF/);
+  assert.strictEqual(assertions, 0);
 });
 
 import { mkdtempSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
