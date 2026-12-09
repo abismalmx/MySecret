@@ -20,6 +20,12 @@ This folder contains the standalone static Web application (PWA) to enable **fin
 That's it! You can now use your biometric sensor (Fingerprint or Face ID) to unlock your encrypted vault on mobile.  
 Once opened for the first time, the Web app is locally cached via its Service Worker (offline PWA) and operates seamlessly even without an Internet connection.
 
+## Firefox on Android
+
+Firefox for Android added WebAuthn PRF in [version 149](https://bugzilla.mozilla.org/show_bug.cgi?id=1958716). Unlocking also requires the passkey provider to return the PRF secret. Android may accept your fingerprint even when the provider or credential returns no PRF result.
+
+If the bridge reports missing PRF, return to Obsidian and use your password or start a new session with the browser and provider that work with that credential. If the bridge confirms verification but Firefox stays open, tap **Abrir Obsidian** (Open Obsidian) and check **Settings > Open links in apps** in Firefox. [Mozilla Support](https://support.mozilla.org/en-US/kb/set-firefox-android-open-links-native-apps)
+
 ---
 
 ## 🔒 Cryptographic Architecture & Security Guarantees

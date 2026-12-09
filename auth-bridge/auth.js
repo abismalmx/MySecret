@@ -1,6 +1,6 @@
 /**
  * MySecret WebAuthn Bridge - Client Logic
- * Handles WebAuthn ceremonies in Chrome/Android and returns results via obsidian://
+ * Handles WebAuthn ceremonies in mobile browsers and returns results via obsidian://
  * with end-to-end ECDH (P-256) + HKDF-SHA256 + AES-GCM encryption.
  *
  * SECURITY NOTES
@@ -22,6 +22,10 @@ const PROTOCOL_VERSION = 2;
 
 /** HKDF context string. Must match the plugin side. */
 const HKDF_INFO_PREFIX = 'mysecret-bridge:';
+
+const PRF_UNAVAILABLE_MESSAGE =
+  'La credencial no devolvió el secreto WebAuthn PRF necesario para desbloquear la bóveda. ' +
+  'Vuelve a Obsidian y usa tu contraseña o inicia el desbloqueo en un navegador compatible con el proveedor de esa credencial.';
 
 /**
  * The registered relying party id.
@@ -285,7 +289,7 @@ function parseChallenge(challengeHex) {
 function extractPrfSecret(extensionResults) {
   const prfResult = extensionResults?.prf?.results?.first;
   if (!prfResult) {
-    throw new Error('El autenticador no liberó el secreto PRF.');
+    throw new Error(PRF_UNAVAILABLE_MESSAGE);
   }
   let bytes;
   if (prfResult instanceof ArrayBuffer) {
@@ -380,6 +384,9 @@ async function handleEnroll(params) {
 
   // Check if PRF was evaluated during create
   let extensionResults = credential.getClientExtensionResults?.() || {};
+  if (extensionResults.prf?.enabled === false) {
+    throw new Error(PRF_UNAVAILABLE_MESSAGE);
+  }
 
   // If not evaluated in create, do a quick get() to extract PRF.
   // The assertion is returned to Obsidian so it can verify the signature.
@@ -534,16 +541,34 @@ async function main() {
   if (!hash) {
     setStatus('success', 'Listo', 'Puente WebAuthn activo y listo para Obsidian.');
     if (actionBtn) {
-      actionBtn.textContent = 'Probar Compatibilidad de Huella';
+      actionBtn.textContent = 'Comprobar compatibilidad biométrica';
       actionBtn.classList.remove('hidden');
       actionBtn.onclick = async () => {
         try {
-          if (!window.PublicKeyCredential) {
+          const credentialApi = window.PublicKeyCredential;
+          if (!credentialApi) {
             alert('Este navegador no soporta WebAuthn.');
             return;
           }
-          const available = await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-          alert(available ? '✓ Sensor biométrico / huella disponible en este navegador.' : 'Sensor biométrico no detectado.');
+          let prfSupported;
+          try {
+            const capabilities = await credentialApi.getClientCapabilities?.();
+            prfSupported = capabilities?.['extension:prf'];
+          } catch {
+            // The capability report is optional. The result of a real ceremony is authoritative.
+          }
+          if (prfSupported === false) {
+            alert('Este navegador no admite WebAuthn PRF en este dispositivo. Usa tu contraseña o un navegador compatible.');
+            return;
+          }
+          const available = await credentialApi.isUserVerifyingPlatformAuthenticatorAvailable();
+          if (!available) {
+            alert('No se detectó un autenticador biométrico del dispositivo.');
+            return;
+          }
+          alert(prfSupported === true
+            ? 'El navegador admite WebAuthn PRF. El desbloqueo desde Obsidian comprobará si tu credencial lo admite.'
+            : 'Se detectó un autenticador biométrico. El desbloqueo desde Obsidian comprobará si la credencial devuelve WebAuthn PRF.');
         } catch (e) {
           alert('Error: ' + e.message);
         }
