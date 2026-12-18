@@ -4,7 +4,7 @@
  */
 
 import { App, Modal, Notice, setIcon } from 'obsidian';
-import MySecretPlugin from '../main';
+import type MySecretPlugin from '../main';
 import { BIP39_WORD_COUNT, MIN_MASTER_PASSWORD_LENGTH } from '../constants';
 import { MYSECRET_LOGO_DATA_URL } from './assets';
 import { zeroize } from '../utils/zeroize';
@@ -36,8 +36,9 @@ interface EntropyResult {
  * Estimates the entropy of a candidate password.
  *
  * The estimate follows the pattern used by well known password strength meters:
- * a base contribution of log2(poolSize) per character, minus a penalty for
- * repeated characters and minus a penalty for sequential runs (abc, 123, ...).
+ * a base contribution of log2(poolSize) per character, minus the entropy of
+ * every repeated character (a repeated character carries no new information)
+ * and minus a penalty for sequential runs (abc, 123, ...).
  */
 export function estimatePasswordEntropy(password: string): EntropyResult {
   if (!password.length) {
@@ -51,15 +52,18 @@ export function estimatePasswordEntropy(password: string): EntropyResult {
   if (/[0-9]/.test(password)) poolSize += 10;
   if (/[^A-Za-z0-9]/.test(password)) poolSize += 33;
 
-  let bits = password.length * Math.log2(Math.max(poolSize, 2));
+  const poolBits = Math.log2(Math.max(poolSize, 2));
+  let bits = password.length * poolBits;
 
-  // Penalty: repeated characters (-1 bit each)
+  // Penalty: a repeated character adds no new entropy. Charging the full pool
+  // entropy per repetition keeps "aaaaaaaaaaaa" (previously 45 "fair" bits)
+  // in the weak tier instead of being accepted by the wizard.
   const seen = new Map<string, number>();
   for (const ch of password) {
     const count = (seen.get(ch) || 0) + 1;
     seen.set(ch, count);
     if (count > 1) {
-      bits -= 1;
+      bits -= poolBits;
     }
   }
 
@@ -686,11 +690,9 @@ export class SetupWizardModal extends Modal {
     });
 
     finishBtn.addEventListener('click', () => {
-      if (!this.challengeAnswered) {
-        errorEl.setText(t('setupWizard.verifyFirst'));
-        errorEl.show();
-        return;
-      }
+      // The word challenge is an optional sanity check that the backup was
+      // written down (see USER_GUIDE: "you can continue either way"). Blocking
+      // here trapped users who could not recall the words on the phone.
       this.currentStep = 4;
       this.renderStep();
     });

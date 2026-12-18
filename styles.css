@@ -90,6 +90,9 @@ body.is-mysecret-locked .workspace-tab-header-container {
   box-shadow: var(--mysecret-shadow);
   padding: 32px;
   max-width: 560px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0 auto;
   animation: mysecret-fade-in-up 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -111,6 +114,9 @@ body.is-mysecret-locked .workspace-tab-header-container {
    -------------------------------------------------------------------------- */
 .mysecret-lock-container,
 .mysecret-wizard-container {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -279,6 +285,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
 
 .mysecret-password-input {
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 12px 16px;
   border-radius: 11px;
   font-size: 1.02rem;
@@ -307,6 +315,11 @@ body.is-mysecret-locked .workspace-tab-header-container {
 .mysecret-password-input.is-wrong {
   border-color: var(--text-error, #f87171);
   box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.20);
+}
+
+/* Leave room for the visibility toggle so the text never runs under it. */
+.mysecret-input-wrap .mysecret-password-input {
+  padding-right: 48px;
 }
 
 /* --- Password visibility toggle --- */
@@ -483,6 +496,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
 /* --- Actions --- */
 .mysecret-actions-group {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   justify-content: center;
   gap: 12px;
@@ -492,6 +507,10 @@ body.is-mysecret-locked .workspace-tab-header-container {
 .mysecret-unlock-btn,
 .mysecret-wizard-btn {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.35;
   padding: 12px 20px;
   font-size: 1rem;
   font-weight: 600;
@@ -583,6 +602,7 @@ body.is-mysecret-locked .workspace-tab-header-container {
   font-weight: 700;
   margin: 18px 0 8px 0;
   color: var(--text-normal);
+  overflow-wrap: anywhere;
 }
 
 .mysecret-wizard-desc {
@@ -591,6 +611,7 @@ body.is-mysecret-locked .workspace-tab-header-container {
   margin: 0 0 22px 0;
   line-height: 1.55;
   max-width: 52ch;
+  overflow-wrap: anywhere;
 }
 
 /* --- Stepper --- */
@@ -598,7 +619,11 @@ body.is-mysecret-locked .workspace-tab-header-container {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   gap: 6px;
   margin-bottom: 4px;
 }
@@ -608,6 +633,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mysecret-step-bullet {
@@ -629,7 +656,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-faint);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: color 0.3s ease;
 }
 
@@ -919,6 +947,7 @@ body.is-mysecret-locked .workspace-tab-header-container {
   font-weight: 700;
   margin: 0;
   color: var(--text-normal);
+  overflow-wrap: anywhere;
 }
 
 .mysecret-challenge-desc {
@@ -926,6 +955,7 @@ body.is-mysecret-locked .workspace-tab-header-container {
   color: var(--text-muted);
   margin: 0;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .mysecret-challenge-feedback {
@@ -1806,6 +1836,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
 /* Recovery choice cards in wizard */
 .mysecret-recovery-choice-wrap {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin-top: 14px;
   display: flex;
   flex-direction: column;
@@ -1823,6 +1855,8 @@ body.is-mysecret-locked .workspace-tab-header-container {
 .mysecret-choice-card {
   display: flex;
   align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
   gap: 12px;
   padding: 12px 14px;
   background: var(--background-secondary);
@@ -1846,6 +1880,11 @@ body.is-mysecret-locked .workspace-tab-header-container {
   font-size: 1.1rem;
   color: var(--interactive-accent);
   line-height: 1.2;
+}
+
+.mysecret-choice-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mysecret-choice-info strong {

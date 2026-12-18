@@ -84,6 +84,29 @@ const actionBtn = document.getElementById('action-btn');
 const manualReturnBtn = document.getElementById('manual-return-btn');
 const pulseRing = document.getElementById('pulse-ring');
 const fingerprintIcon = document.getElementById('fingerprint-icon');
+const braveReturnBtn = document.getElementById('brave-return-btn');
+
+function isFirefoxAndroid() {
+  return /Android/i.test(navigator.userAgent || '') && /Firefox\//i.test(navigator.userAgent || '');
+}
+
+function prfUnavailableError(stage = 'PRF_OUTPUT_MISSING') {
+  // A fixed, non-sensitive code distinguishes registration, assertion and
+  // discovery failures. Never put the credential, salt or secret in an error.
+  const error = new Error(`${PRF_UNAVAILABLE_MESSAGE} [${stage}]`);
+  error.code = 'PRF_UNAVAILABLE';
+  error.stage = stage;
+  return error;
+}
+
+/** Keep the session in the fragment and send it only to the same HTTPS origin. */
+function buildBraveIntent(params) {
+  const target = new URL(window.location.href);
+  if (target.protocol !== 'https:') return null;
+  target.hash = new URLSearchParams(params).toString();
+  return `intent://${target.host}${target.pathname}${target.search}${target.hash}` +
+    '#Intent;scheme=https;package=com.brave.browser;end';
+}
 
 function setStatus(badgeClass, badgeText, description) {
   if (statusBadge) {
@@ -101,6 +124,7 @@ function setSuccessState(callbackUrl) {
   if (pulseRing) pulseRing.style.display = 'none';
 
   if (manualReturnBtn) {
+    manualReturnBtn.textContent = 'Abrir Obsidian';
     manualReturnBtn.href = callbackUrl;
     manualReturnBtn.classList.remove('hidden');
   }
@@ -123,14 +147,59 @@ function resetPendingState() {
   setStatus('', 'Conectando...', 'Iniciando verificación biométrica...');
   if (fingerprintIcon) fingerprintIcon.style.stroke = '';
   if (pulseRing) pulseRing.style.display = '';
-  if (actionBtn) actionBtn.classList.add('hidden');
+  if (actionBtn) {
+    actionBtn.classList.add('hidden');
+    actionBtn.classList.remove('btn-secondary');
+    actionBtn.classList.add('btn-primary');
+  }
   if (manualReturnBtn) manualReturnBtn.classList.add('hidden');
+  if (braveReturnBtn) {
+    braveReturnBtn.classList.add('hidden');
+    braveReturnBtn.removeAttribute('href');
+  }
 }
 
-function setErrorState(errorMsg, session) {
+/** Brave is the primary choice; Firefox runs natively only when selected. */
+function offerFirefoxBrowserChoice(params) {
+  if (!isFirefoxAndroid() || !braveReturnBtn || !actionBtn) return false;
+  const intent = buildBraveIntent(params);
+  if (!intent) return false;
+  setStatus('', 'Desbloquear con huella', 'Continúa en Brave o usa Firefox como alternativa.');
+  if (pulseRing) pulseRing.style.display = 'none';
+  braveReturnBtn.href = intent;
+  braveReturnBtn.classList.remove('hidden');
+  actionBtn.textContent = 'Continuar en Firefox';
+  actionBtn.classList.remove('btn-primary');
+  actionBtn.classList.add('btn-secondary');
+  actionBtn.classList.remove('hidden');
+  actionBtn.onclick = async () => {
+    resetPendingState();
+    await runCeremony(params, true);
+  };
+  if (manualReturnBtn) {
+    manualReturnBtn.textContent = 'Cancelar y volver a Obsidian';
+    manualReturnBtn.href = `obsidian://mysecret-auth?session=${encodeURIComponent(params.session)}&error=${encodeURIComponent('Verificación cancelada.')}`;
+    manualReturnBtn.classList.remove('hidden');
+  }
+  return true;
+}
+
+function setErrorState(errorMsg, session, offerBrave = false) {
   setStatus('error', 'Error', errorMsg);
   if (fingerprintIcon) fingerprintIcon.style.stroke = '#ef4444';
   if (pulseRing) pulseRing.style.display = 'none';
+
+  if (braveReturnBtn) {
+    braveReturnBtn.classList.add('hidden');
+    braveReturnBtn.removeAttribute('href');
+    if (offerBrave && isFirefoxAndroid() && currentParams) {
+      const intent = buildBraveIntent(currentParams);
+      if (intent) {
+        braveReturnBtn.href = intent;
+        braveReturnBtn.classList.remove('hidden');
+      }
+    }
+  }
 
   if (actionBtn) {
     actionBtn.textContent = 'Reintentar';
@@ -140,7 +209,7 @@ function setErrorState(errorMsg, session) {
       // land on the idle screen: run the same ceremony again instead.
       if (currentParams) {
         resetPendingState();
-        void runCeremony(currentParams);
+        void runCeremony(currentParams, true);
       } else {
         window.location.reload();
       }
@@ -286,10 +355,10 @@ function parseChallenge(challengeHex) {
  * result MUST be at least 32 bytes: an empty secret would hash to a public
  * constant and would silently destroy the whole security of the envelope.
  */
-function extractPrfSecret(extensionResults) {
+function extractPrfSecret(extensionResults, stage = 'PRF_OUTPUT_MISSING') {
   const prfResult = extensionResults?.prf?.results?.first;
   if (!prfResult) {
-    throw new Error(PRF_UNAVAILABLE_MESSAGE);
+    throw prfUnavailableError(stage);
   }
   let bytes;
   if (prfResult instanceof ArrayBuffer) {
@@ -305,6 +374,88 @@ function extractPrfSecret(extensionResults) {
     throw new Error('El secreto PRF liberado es demasiado corto.');
   }
   return bytes;
+}
+
+/** Validate before consuming a secret, including after a discoverable request. */
+function validatePrfAssertion(assertion, credentialIdBytes) {
+  if (!assertion) throw new Error('No se recibió confirmación biométrica.');
+  const actualId = new Uint8Array(assertion.rawId || []);
+  if (actualId.length === 0 || actualId.length !== credentialIdBytes.length ||
+      !actualId.every((byte, index) => byte === credentialIdBytes[index])) {
+    throw new Error('La credencial seleccionada no corresponde a esta bóveda.');
+  }
+  const authData = new Uint8Array(assertion.response?.authenticatorData || []);
+  if (authData.length < 33 || (authData[32] & 0x04) === 0) {
+    throw new Error('El autenticador no confirmó la verificación biométrica.');
+  }
+}
+
+/**
+ * Firefox Android can route an explicit allowCredentials list through the
+ * legacy GMS FIDO2 API, which drops PRF. Retry once using Credential Manager's
+ * discoverable flow. Use eval (evalByCredential requires a nonempty allow list)
+ * and reject a different credential before consuming its secret. Obsidian still
+ * verifies the assertion signature with the enrolled public key.
+ */
+async function requestPrfAssertion(challenge, credentialIdBytes, prfSaltBytes) {
+  const startedAt = Date.now();
+  // Firefox uses an explicit per-credential evaluation for the known key.
+  // Brave keeps its existing eval request. Both must produce the same PRF
+  // output for the same credential and salt under the WebAuthn specification.
+  const prf = isFirefoxAndroid()
+    ? { evalByCredential: { [bytesToBase64Url(credentialIdBytes)]: { first: prfSaltBytes } } }
+    : { eval: { first: prfSaltBytes } };
+  const publicKey = {
+    challenge,
+    rpId: pinnedRpId,
+    userVerification: 'required',
+    allowCredentials: [{ type: 'public-key', id: credentialIdBytes }],
+    extensions: { prf },
+    timeout: 60000
+  };
+  let assertion;
+  try {
+    assertion = await navigator.credentials.get({ publicKey });
+    validatePrfAssertion(assertion, credentialIdBytes);
+  } catch (error) {
+    // Some providers reject per-credential evaluation rather than omitting
+    // its output. Only that capability error may use the discovery fallback;
+    // cancellation and invalid assertions must never trigger another prompt.
+    if (!isFirefoxAndroid() || error?.name !== 'NotSupportedError') throw error;
+  }
+  let extensionResults = assertion?.getClientExtensionResults?.() || {};
+  const remainingMs = 60000 - (Date.now() - startedAt);
+  let usedDiscovery = false;
+  if (!extensionResults.prf?.results?.first && isFirefoxAndroid() && remainingMs > 1000) {
+    usedDiscovery = true;
+    setStatus('', 'Verificando huella', 'Selecciona la credencial de MySecret y confirma tu huella...');
+    // A fresh object avoids mutating the options of the completed request.
+    const { allowCredentials, ...discoverableOptions } = publicKey;
+    try {
+      assertion = await navigator.credentials.get({
+        publicKey: {
+          ...discoverableOptions,
+          // evalByCredential is invalid without allowCredentials.
+          extensions: { prf: { eval: { first: prfSaltBytes } } },
+          timeout: remainingMs
+        }
+      });
+    } catch (error) {
+      // Cancellation is respected: there is no further automatic prompt.
+      // Keep the actionable browser handoff available when this route fails.
+      if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+        throw prfUnavailableError('PRF_DISCOVERY_CANCELLED_OR_EXPIRED');
+      }
+      throw prfUnavailableError('PRF_DISCOVERY_REQUEST_FAILED');
+    }
+    validatePrfAssertion(assertion, credentialIdBytes);
+    extensionResults = assertion.getClientExtensionResults?.() || {};
+  }
+  // No fallback to a signature, credential ID or locally generated key.
+  const stage = usedDiscovery ? 'DISCOVERY' : 'GET';
+  extractPrfSecret(extensionResults,
+    extensionResults.prf ? `PRF_${stage}_NO_OUTPUT` : `PRF_${stage}_EXTENSION_OMITTED`);
+  return assertion;
 }
 
 // WebAuthn Handlers
@@ -347,7 +498,11 @@ async function handleEnroll(params) {
         userVerification: 'required'
       },
       extensions: {
-        prf: {
+        credProps: true,
+        // Firefox enables PRF at registration, then evaluates it in get().
+        // Evaluation during create() is optional in WebAuthn. Preserve the
+        // working one-step registration request on Brave and other browsers.
+        prf: isFirefoxAndroid() ? {} : {
           eval: {
             first: prfSaltBytes
           }
@@ -384,8 +539,8 @@ async function handleEnroll(params) {
 
   // Check if PRF was evaluated during create
   let extensionResults = credential.getClientExtensionResults?.() || {};
-  if (extensionResults.prf?.enabled === false) {
-    throw new Error(PRF_UNAVAILABLE_MESSAGE);
+  if (extensionResults.prf?.enabled === false && !isFirefoxAndroid()) {
+    throw prfUnavailableError('PRF_DISABLED_AT_CREATE');
   }
 
   // If not evaluated in create, do a quick get() to extract PRF.
@@ -395,22 +550,7 @@ async function handleEnroll(params) {
   if (!extensionResults?.prf?.results?.first) {
     getChallenge = new Uint8Array(32);
     window.crypto.getRandomValues(getChallenge);
-    assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge: getChallenge,
-        rpId: pinnedRpId,
-        userVerification: 'required',
-        allowCredentials: [{ type: 'public-key', id: credential.rawId }],
-        extensions: {
-          prf: {
-            eval: {
-              first: prfSaltBytes
-            }
-          }
-        },
-        timeout: 60000
-      }
-    });
+    assertion = await requestPrfAssertion(getChallenge, new Uint8Array(credential.rawId), prfSaltBytes);
 
     extensionResults = assertion?.getClientExtensionResults?.() || {};
   }
@@ -476,22 +616,7 @@ async function handleVerify(params) {
   const prfSaltBytes = hexToBytes(salt);
   const credIdBytes = base64UrlToBytes(credentialId);
 
-  const assertion = await navigator.credentials.get({
-    publicKey: {
-      challenge,
-      rpId: pinnedRpId,
-      userVerification: 'required',
-      allowCredentials: [{ type: 'public-key', id: credIdBytes }],
-      extensions: {
-        prf: {
-          eval: {
-            first: prfSaltBytes
-          }
-        }
-      },
-      timeout: 60000
-    }
-  });
+  const assertion = await requestPrfAssertion(challenge, credIdBytes, prfSaltBytes);
 
   if (!assertion) {
     throw new Error('No se recibió confirmación biométrica.');
@@ -598,7 +723,7 @@ async function main() {
 }
 
 /** Runs one WebAuthn ceremony (also used by the "Reintentar" button). */
-async function runCeremony(params) {
+async function runCeremony(params, useFirefox = false) {
   const session = params.session;
 
   try {
@@ -634,6 +759,11 @@ async function runCeremony(params) {
       throw new Error('No se pudo determinar el dominio de la aplicación (RP ID).');
     }
 
+    if ((params.action === 'enroll' || params.action === 'verify') &&
+        !useFirefox && offerFirefoxBrowserChoice(params)) {
+      return;
+    }
+
     if (params.action === 'enroll') {
       await handleEnroll(params);
     } else if (params.action === 'verify') {
@@ -646,7 +776,7 @@ async function runCeremony(params) {
     const msg = err.name === 'NotAllowedError'
       ? 'Verificación cancelada o tiempo agotado.'
       : (err.message || 'Error en la verificación biométrica.');
-    setErrorState(msg, session);
+    setErrorState(msg, session, err.code === 'PRF_UNAVAILABLE');
   }
 }
 

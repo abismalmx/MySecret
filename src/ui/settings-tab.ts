@@ -13,6 +13,7 @@ import { FolderPickerModal } from './folder-picker-modal';
 import { createCloudProvider } from '../backup/cloud';
 import { zeroize } from '../utils/zeroize';
 import { validateBridgeUrl } from '../biometrics/bridge-url';
+import { createBridgeUrlField } from './bridge-url-field';
 import { t, setI18nLanguage } from '../i18n';
 
 /**
@@ -146,20 +147,8 @@ export class MySecretSettingTab extends PluginSettingTab {
         .setName(t('settings.androidBridgeUrlTitle'))
         .setDesc(t('settings.androidBridgeUrlDesc'))
         .addText(text => {
-          text
-            .setPlaceholder(t('settings.androidBridgePlaceholder'))
-            .setValue(this.plugin.settings.biometrics?.bridgeUrl || '')
-            .onChange(async val => {
-              const trimmed = (val || '').trim();
-              let normalized = '';
-              if (trimmed) {
-                const validation = validateBridgeUrl(trimmed);
-                if (!validation.valid) {
-                  new Notice(`⚠️ ${validation.reason}`);
-                  return;
-                }
-                normalized = validation.url;
-              }
+          const bridgeField = createBridgeUrlField({
+            persist: async normalized => {
               if (!this.plugin.settings.biometrics) {
                 this.plugin.settings.biometrics = { enabled: false, autoPrompt: true, bridgeUrl: normalized };
               } else {
@@ -167,7 +156,25 @@ export class MySecretSettingTab extends PluginSettingTab {
               }
               this.plugin.biometricManager.setBridgeUrl(normalized);
               await this.plugin.saveSettings();
-            });
+            },
+            notify: reason => {
+              new Notice(`⚠️ ${reason}`);
+            },
+            setTimer: (fn, ms) => window.setTimeout(fn, ms),
+            clearTimer: handle => window.clearTimeout(handle as number)
+          });
+
+          text
+            .setPlaceholder(t('settings.androidBridgePlaceholder'))
+            .setValue(this.plugin.settings.biometrics?.bridgeUrl || '')
+            .onChange(val => bridgeField.onChange(val || ''));
+
+          text.inputEl.addEventListener('blur', () => {
+            const normalized = bridgeField.onBlur(text.inputEl.value || '');
+            if (normalized !== null) {
+              text.inputEl.value = normalized;
+            }
+          });
         })
         .addButton(btn => {
           btn.setButtonText(t('settings.testBridgeBtn')).onClick(() => {

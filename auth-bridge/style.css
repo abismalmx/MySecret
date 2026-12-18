@@ -4,11 +4,11 @@
   --border-color: rgba(255, 255, 255, 0.1);
   --text-primary: #f0f3f6;
   --text-secondary: #9aa4b2;
-  --accent-color: #6366f1;
+  --accent-color: #4f46e5;
   --accent-hover: #4f46e5;
   --accent-glow: rgba(99, 102, 241, 0.35);
   --success-color: #10b981;
-  --error-color: #ef4444;
+  --error-color: #ff8585;
   --warning-color: #f59e0b;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
@@ -45,7 +45,7 @@ body {
   border-radius: 20px;
   padding: 2.5rem 2rem;
   text-align: center;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
   transition: all 0.3s ease;
 }
 
@@ -144,8 +144,10 @@ h1 {
 .btn-primary {
   background: var(--accent-color);
   color: white;
-  box-shadow: 0 4px 14px var(--accent-glow);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
+
+#brave-return-btn { margin-top: 0.75rem; }
 
 .btn-primary:hover {
   background: var(--accent-hover);
@@ -166,7 +168,7 @@ h1 {
 .footer-info {
   margin-top: 2rem;
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;

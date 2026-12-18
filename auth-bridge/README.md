@@ -44,3 +44,19 @@ El puente biométrico implementa una arquitectura de autenticación de alta segu
 | **Aislamiento por Subdominio (`pages.dev`)** | Al estar `pages.dev` en la *Public Suffix List*, cada proyecto obtiene un límite de seguridad y credencial WebAuthn completamente aislado. |
 
 > **Cabeceras de seguridad:** el archivo `_headers` de esta carpeta (Cloudflare Pages lo aplica solo) añade `frame-ancestors`/`X-Frame-Options` contra clickjacking; esos valores no funcionan dentro de un `<meta>`. Despliega la carpeta completa.
+
+## Firefox para Android: huella aceptada, pero falta PRF
+
+Brave se ofrece como opción principal y **Continuar en Firefox** como secundaria. El botón de Firefox ejecuta toda la ceremonia en Firefox; solo el botón de Brave cambia de navegador. Abrir directamente el puente en Brave conserva su flujo automático.
+
+En Firefox se separa la activación de PRF (`prf: {}` durante `create()`) de la evaluación (`get()` con `evalByCredential`, la credencial registrada y el mismo salt). Se comprueba el resultado real de `get()` incluso si `create()` informó PRF deshabilitado; nunca se acepta un desbloqueo sin obtener el secreto. Es una variante de compatibilidad permitida por WebAuthn, no una corrección confirmada del fallo del teléfono.
+
+Brave conserva la evaluación durante `create()` y la petición `eval` durante `get()`. Si el alta devuelve el secreto, no se solicita una aserción adicional.
+
+Si Firefox no devuelve PRF en la petición con ID, se intenta una sola vez el flujo descubrible con `eval`. Se conserva el desafío, dominio y salt, se exige verificación de usuario y se rechaza una credencial diferente. Si sigue fallando, Brave queda disponible como alternativa; esto no se considera una solución del soporte nativo de Firefox.
+
+Los errores incluyen un código sin datos sensibles: `PRF_DISABLED_AT_CREATE`, `PRF_GET_EXTENSION_OMITTED`, `PRF_GET_NO_OUTPUT`, `PRF_DISCOVERY_EXTENSION_OMITTED`, `PRF_DISCOVERY_NO_OUTPUT`, `PRF_DISCOVERY_REQUEST_FAILED` o `PRF_DISCOVERY_CANCELLED_OR_EXPIRED`. Distinguen la etapa que falló, no atribuyen automáticamente la causa a Google o Firefox. No contienen secretos, salt ni IDs de credencial.
+
+El enlace a Brave abre el mismo origen HTTPS y conserva los parámetros de sesión en el fragmento, no en una consulta al servidor. Brave estable debe estar instalado. No cambia el navegador predeterminado. Si la sesión de Obsidian caduca antes de completar la ceremonia, hay que iniciar un nuevo desbloqueo.
+
+Despliega la carpeta completa actualizada. La caché del Service Worker es `v7`. Las pruebas automatizadas usan respuestas de proveedores simuladas; falta validar esta variante en Firefox Android con un proveedor real. La prueba del usuario confirmó que el intento anterior de descubrimiento no resolvió su fallo.

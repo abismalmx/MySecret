@@ -50,3 +50,6 @@ scratch/
 
 # Auditoria de seguridad (informes locales, nunca se versionan)
 .auditor_security/
+
+# Informes locales de bug-hunter (nunca se versionan)
+.bug_hunter/

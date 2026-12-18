@@ -9889,8 +9889,60 @@ function validateBridgeUrl(rawUrl) {
   if (!parsed.hostname) {
     return reject("La URL del puente no incluye un dominio.");
   }
+  const isIpv6Literal = parsed.hostname.startsWith("[");
+  if (parsed.hostname !== "localhost" && !isIpv6Literal && !parsed.hostname.includes(".")) {
+    return reject("La URL del puente debe incluir un dominio completo.");
+  }
   const normalized = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
   return { valid: true, url: normalized, reason: null };
+}
+
+// src/ui/bridge-url-field.ts
+function createBridgeUrlField(callbacks) {
+  const delay = callbacks.delayMs ?? 400;
+  let timer = null;
+  const cancel = () => {
+    if (timer !== null) {
+      callbacks.clearTimer(timer);
+      timer = null;
+    }
+  };
+  return {
+    onChange(raw) {
+      cancel();
+      const trimmed = (raw || "").trim();
+      if (!trimmed) {
+        timer = callbacks.setTimer(() => {
+          timer = null;
+          callbacks.persist("");
+        }, delay);
+        return;
+      }
+      const validation = validateBridgeUrl(trimmed);
+      if (!validation.valid) return;
+      const normalized = validation.url;
+      timer = callbacks.setTimer(() => {
+        timer = null;
+        callbacks.persist(normalized);
+      }, delay);
+    },
+    onBlur(raw) {
+      cancel();
+      const trimmed = (raw || "").trim();
+      if (!trimmed) {
+        callbacks.persist("");
+        return "";
+      }
+      const validation = validateBridgeUrl(trimmed);
+      if (!validation.valid) {
+        callbacks.notify(validation.reason || "La URL del puente no es v\xE1lida.");
+        return null;
+      }
+      callbacks.persist(validation.url);
+      return validation.url;
+    },
+    cancel
+  };
 }
 
 // src/ui/settings-tab.ts
@@ -9971,24 +10023,28 @@ var MySecretSettingTab = class extends import_obsidian8.PluginSettingTab {
       const mobileInfo = containerEl.createDiv({ cls: "setting-item-description mysecret-android-bridge-notice" });
       mobileInfo.setText(t("settings.androidBridgeNotice"));
       new import_obsidian8.Setting(containerEl).setName(t("settings.androidBridgeUrlTitle")).setDesc(t("settings.androidBridgeUrlDesc")).addText((text) => {
-        text.setPlaceholder(t("settings.androidBridgePlaceholder")).setValue(this.plugin.settings.biometrics?.bridgeUrl || "").onChange(async (val) => {
-          const trimmed = (val || "").trim();
-          let normalized = "";
-          if (trimmed) {
-            const validation = validateBridgeUrl(trimmed);
-            if (!validation.valid) {
-              new import_obsidian8.Notice(`\u26A0\uFE0F ${validation.reason}`);
-              return;
+        const bridgeField = createBridgeUrlField({
+          persist: async (normalized) => {
+            if (!this.plugin.settings.biometrics) {
+              this.plugin.settings.biometrics = { enabled: false, autoPrompt: true, bridgeUrl: normalized };
+            } else {
+              this.plugin.settings.biometrics.bridgeUrl = normalized;
             }
-            normalized = validation.url;
+            this.plugin.biometricManager.setBridgeUrl(normalized);
+            await this.plugin.saveSettings();
+          },
+          notify: (reason) => {
+            new import_obsidian8.Notice(`\u26A0\uFE0F ${reason}`);
+          },
+          setTimer: (fn, ms) => window.setTimeout(fn, ms),
+          clearTimer: (handle) => window.clearTimeout(handle)
+        });
+        text.setPlaceholder(t("settings.androidBridgePlaceholder")).setValue(this.plugin.settings.biometrics?.bridgeUrl || "").onChange((val) => bridgeField.onChange(val || ""));
+        text.inputEl.addEventListener("blur", () => {
+          const normalized = bridgeField.onBlur(text.inputEl.value || "");
+          if (normalized !== null) {
+            text.inputEl.value = normalized;
           }
-          if (!this.plugin.settings.biometrics) {
-            this.plugin.settings.biometrics = { enabled: false, autoPrompt: true, bridgeUrl: normalized };
-          } else {
-            this.plugin.settings.biometrics.bridgeUrl = normalized;
-          }
-          this.plugin.biometricManager.setBridgeUrl(normalized);
-          await this.plugin.saveSettings();
         });
       }).addButton((btn) => {
         btn.setButtonText(t("settings.testBridgeBtn")).onClick(() => {
@@ -10932,13 +10988,14 @@ function estimatePasswordEntropy(password) {
   if (/[A-Z]/.test(password)) poolSize += 26;
   if (/[0-9]/.test(password)) poolSize += 10;
   if (/[^A-Za-z0-9]/.test(password)) poolSize += 33;
-  let bits2 = password.length * Math.log2(Math.max(poolSize, 2));
+  const poolBits = Math.log2(Math.max(poolSize, 2));
+  let bits2 = password.length * poolBits;
   const seen = /* @__PURE__ */ new Map();
   for (const ch of password) {
     const count = (seen.get(ch) || 0) + 1;
     seen.set(ch, count);
     if (count > 1) {
-      bits2 -= 1;
+      bits2 -= poolBits;
     }
   }
   let runLength = 1;
@@ -11439,11 +11496,6 @@ var SetupWizardModal = class extends import_obsidian10.Modal {
       attr: { "data-mysecret-testid": "wizard-finish-button" }
     });
     finishBtn.addEventListener("click", () => {
-      if (!this.challengeAnswered) {
-        errorEl.setText(t("setupWizard.verifyFirst"));
-        errorEl.show();
-        return;
-      }
       this.currentStep = 4;
       this.renderStep();
     });

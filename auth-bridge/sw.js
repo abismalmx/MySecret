@@ -11,7 +11,7 @@
  * must never be stored in a cache the page controls.
  */
 
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v7';
 const CACHE_NAME = `mysecret-auth-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',

@@ -761,7 +761,7 @@ test('Auth bridge: a verified fingerprint without PRF offers password or a compa
       + '&challenge=' + 'b'.repeat(64) + '&salt=' + 'c'.repeat(64) + '&credentialId=Y3JlZA&pub=04',
     credentials: {
       async get() {
-        return { response: { authenticatorData }, getClientExtensionResults: () => ({}) };
+        return { rawId: new TextEncoder().encode('cred').buffer, response: { authenticatorData }, getClientExtensionResults: () => ({}) };
       }
     }
   });

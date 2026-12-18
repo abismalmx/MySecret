@@ -76,6 +76,13 @@ export function validateBridgeUrl(rawUrl: string): BridgeUrlValidation {
     return reject('La URL del puente no incluye un dominio.');
   }
 
+  // A single-label hostname (no dot) cannot be a real WebAuthn RP ID and is
+  // almost always a half-typed URL such as "https://h".
+  const isIpv6Literal = parsed.hostname.startsWith('[');
+  if (parsed.hostname !== 'localhost' && !isIpv6Literal && !parsed.hostname.includes('.')) {
+    return reject('La URL del puente debe incluir un dominio completo.');
+  }
+
   // Strip the query and the fragment: they are meaningless for a bridge root
   // and could smuggle unexpected data into the ceremony URL.
   const normalized = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;

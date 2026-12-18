@@ -44,3 +44,19 @@ The biometric bridge implements a hardened authentication architecture engineere
 | **Subdomain Isolation (`pages.dev`)** | Because `pages.dev` is listed on the *Public Suffix List*, each project operates in an isolated WebAuthn RP ID credential boundary. |
 
 > **Security headers:** the `_headers` file in this folder (applied automatically by Cloudflare Pages) adds `frame-ancestors`/`X-Frame-Options` against clickjacking; those do not work inside a `<meta>` tag. Deploy the whole folder.
+
+## Firefox for Android: fingerprint accepted, but PRF is missing
+
+Brave is the primary choice and **Continuar en Firefox** is secondary. The Firefox button runs the entire ceremony inside Firefox; only the Brave button switches browsers. Opening the bridge directly in Brave preserves its automatic flow.
+
+Firefox registration enables PRF with `prf: {}` in `create()`, then evaluates it in `get()` using `evalByCredential`, the enrolled credential and the same salt. The actual result of `get()` is checked even if `create()` reported PRF disabled; an unlock without the secret is never accepted. This is a WebAuthn-compatible request variant, not a confirmed fix for the reported phone.
+
+Brave retains create-time evaluation and the `eval` request during authentication. If creation returns the secret, no extra assertion is requested.
+
+If the targeted Firefox request omits PRF, discovery is retried once using `eval`. The challenge, RP and salt are preserved, user verification remains required, and a different credential is rejected. Brave remains an alternative if this fails; a browser handoff is not considered native Firefox support.
+
+Errors include a non-sensitive stage code: `PRF_DISABLED_AT_CREATE`, `PRF_GET_EXTENSION_OMITTED`, `PRF_GET_NO_OUTPUT`, `PRF_DISCOVERY_EXTENSION_OMITTED`, `PRF_DISCOVERY_NO_OUTPUT`, `PRF_DISCOVERY_REQUEST_FAILED` or `PRF_DISCOVERY_CANCELLED_OR_EXPIRED`. These identify the failing stage, not the provider or browser responsible. No secret, salt or credential ID is included.
+
+The Brave link opens the same HTTPS origin with session parameters in its fragment rather than a server query. Installed Brave stable is required. The default browser is unchanged. If the Obsidian session expires before completion, start another unlock.
+
+Deploy the entire updated folder. The Service Worker cache is `v7`. Automated tests use simulated credential-provider responses; physical Firefox Android verification remains pending. The user's test confirmed that the previous discovery attempt did not solve their failure.
