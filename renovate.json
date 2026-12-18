@@ -57,6 +57,7 @@
         "nvm",
         "npm"
       ],
+      "allowedVersions": "<23",
       "labels": [
         "node-runtime"
       ]
