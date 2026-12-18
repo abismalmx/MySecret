@@ -20,7 +20,8 @@ export function generateMnemonic(customEntropy?: Uint8Array): string {
   // 256 bits = 32 bytes entropy
   const entropy = customEntropy || new Uint8Array(32);
   if (!customEntropy) {
-    window.crypto.getRandomValues(entropy);
+    // Without customEntropy, entropy is the ArrayBuffer-backed Uint8Array above.
+    window.crypto.getRandomValues(entropy as Uint8Array<ArrayBuffer>);
   }
 
   if (entropy.length !== 32) {
