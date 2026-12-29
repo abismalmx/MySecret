@@ -182,6 +182,7 @@ export function normalizePath(path) {
 }
 
 export const Platform = {
+  isDesktopApp: true,
   isDesktop: true,
   isMobile: false,
   isMacOS: false,

@@ -3,7 +3,7 @@
  * Main Plugin Entrypoint & Lifecycle Controller
  */
 
-import { Plugin, Notice, TFile, TFolder } from 'obsidian';
+import { Plugin, Notice, Platform, setIcon, TFile, TFolder } from 'obsidian';
 import { PluginSettings, VaultEnvelopeConfig, CloudBackupSettings } from './types';
 import { PLUGIN_ID, VAULT_ENVELOPE_PATH, VAULT_ENVELOPE_FILENAME, VAULT_ENVELOPE_MIRROR_PATH } from './constants';
 import { PathFilter } from './adapter/path-filter';
@@ -82,6 +82,7 @@ export default class MySecretPlugin extends Plugin {
   private autoBackupIntervalTimer: any = null;
   private isAutoBackupRunning: boolean = false;
   private ribbonIconEl!: HTMLElement;
+  private statusBarIconEl: HTMLElement | null = null;
   public currentLockModal: LockScreenModal | null = null;
   private savedOpenLeaves: Array<{ path: string; state: any; eState: any }> = [];
 
@@ -198,6 +199,29 @@ export default class MySecretPlugin extends Plugin {
         this.lockVault();
       }
     });
+    // Desktop status-bar indicator for quick access to the vault lock state.
+    // Obsidian does not support custom status-bar items on mobile.
+    if (Platform.isDesktopApp) {
+      this.statusBarIconEl = this.addStatusBarItem();
+      this.statusBarIconEl.addClass('mysecret-statusbar');
+      this.statusBarIconEl.setAttribute('role', 'button');
+      this.statusBarIconEl.setAttribute('tabindex', '0');
+      setIcon(this.statusBarIconEl, 'lock');
+      const toggleLock = () => {
+        if (this.keyManager.isLocked) {
+          this.openLockScreen();
+        } else {
+          this.lockVault();
+        }
+      };
+      this.statusBarIconEl.addEventListener('click', toggleLock);
+      this.statusBarIconEl.addEventListener('keydown', (event: KeyboardEvent) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          toggleLock();
+        }
+      });
+    }
     this.updateRibbonIcon();
 
     // 5. Register Commands
@@ -1031,15 +1055,23 @@ export default class MySecretPlugin extends Plugin {
   }
 
   public updateRibbonIcon(): void {
-    if (!this.ribbonIconEl) return;
+    if (!this.ribbonIconEl && !this.statusBarIconEl) return;
+    const locked = this.keyManager.isLocked;
+    const tooltip = locked ? t('ribbon.lockedTooltip') : t('ribbon.unlockedTooltip');
     if (this.keyManager.isLocked) {
-      this.ribbonIconEl.setAttribute('aria-label', t('ribbon.lockedTooltip'));
-      this.ribbonIconEl.classList.add('mysecret-locked');
-      this.ribbonIconEl.classList.remove('mysecret-unlocked');
+      this.ribbonIconEl?.setAttribute('aria-label', tooltip);
+      this.ribbonIconEl?.classList.add('mysecret-locked');
+      this.ribbonIconEl?.classList.remove('mysecret-unlocked');
     } else {
-      this.ribbonIconEl.setAttribute('aria-label', t('ribbon.unlockedTooltip'));
-      this.ribbonIconEl.classList.remove('mysecret-locked');
-      this.ribbonIconEl.classList.add('mysecret-unlocked');
+      this.ribbonIconEl?.setAttribute('aria-label', tooltip);
+      this.ribbonIconEl?.classList.remove('mysecret-locked');
+      this.ribbonIconEl?.classList.add('mysecret-unlocked');
+    }
+    if (this.statusBarIconEl) {
+      this.statusBarIconEl.setAttribute('aria-label', tooltip);
+      this.statusBarIconEl.setAttribute('title', tooltip);
+      this.statusBarIconEl.classList.toggle('mysecret-locked', locked);
+      this.statusBarIconEl.classList.toggle('mysecret-unlocked', !locked);
     }
   }
 

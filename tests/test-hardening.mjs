@@ -588,6 +588,35 @@ test('X: a bridge error message containing "%" settles the session instead of ha
 
 import MySecretPlugin from '../src/main.ts';
 
+test('MySecret status-bar lock indicator follows locked and unlocked vault states', () => {
+  const classes = new Set();
+  const statusBarIconEl = {
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    classList: {
+      add(name) { classes.add(name); },
+      remove(name) { classes.delete(name); },
+      toggle(name, enabled) {
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+      }
+    }
+  };
+  const plugin = Object.create(MySecretPlugin.prototype);
+  plugin.keyManager = { isLocked: true };
+  plugin.statusBarIconEl = statusBarIconEl;
+
+  plugin.updateRibbonIcon();
+  assert.ok(classes.has('mysecret-locked'));
+  assert.ok(!classes.has('mysecret-unlocked'));
+  assert.strictEqual(statusBarIconEl.attributes.title, statusBarIconEl.attributes['aria-label']);
+
+  plugin.keyManager.isLocked = false;
+  plugin.updateRibbonIcon();
+  assert.ok(classes.has('mysecret-unlocked'));
+  assert.ok(!classes.has('mysecret-locked'));
+});
+
 async function createPluginWithVault(recovery) {
   const km = new KeyManager();
   const { envelope, commit } = await km.initializeVault('Correct-Horse-1!', recovery);
